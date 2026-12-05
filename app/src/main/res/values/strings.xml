@@ -1,0 +1,10 @@
+<resources>
+    <string name="app_name">Harness</string>
+    <string name="accessibility_service_label">Harness — голосовой агент</string>
+    <string name="accessibility_service_description">Позволяет агенту читать содержимое экрана и выполнять нажатия, ввод текста и прокрутку по вашим голосовым командам.</string>
+    <string name="notification_channel_name">Голосовой агент</string>
+    <string name="notification_title">Harness слушает</string>
+    <string name="notification_text">Скажите «%1$s» и команду</string>
+    <string name="notification_stop">Остановить</string>
+    <string name="progress_channel_name">Ход выполнения команды</string>
+</resources>
