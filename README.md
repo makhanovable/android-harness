@@ -13,7 +13,7 @@ taps buttons and types text for you.
 
 ## Install
 
-1. Open the **Releases** page of this repository.
+1. Open the [v0.1.0 release page](https://github.com/makhanovable/android-harness/releases/tag/v0.1.0).
 2. Download `android_harness_v0_1_0.apk` to your phone.
 3. Open the file and tap **Install**.
 
