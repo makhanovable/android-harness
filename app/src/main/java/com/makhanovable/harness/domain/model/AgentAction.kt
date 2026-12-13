@@ -4,6 +4,11 @@ package com.makhanovable.harness.domain.model
 sealed interface AgentAction {
     data class OpenApp(val appName: String) : AgentAction
     data class Tap(val nodeId: Int) : AgentAction
+
+    /** Tap by visible text, for an element of a screen the model has not seen yet. */
+    data class TapText(val text: String) : AgentAction
+
+    /** [nodeId] = [CURRENT_FIELD] means the focused (or only) input field at that moment. */
     data class TypeText(val nodeId: Int, val text: String) : AgentAction
     data class Scroll(val nodeId: Int, val forward: Boolean) : AgentAction
     data object Back : AgentAction
@@ -11,7 +16,14 @@ sealed interface AgentAction {
     data class Wait(val millis: Long) : AgentAction
     data class AskConfirmation(val question: String) : AgentAction
     data class Finish(val success: Boolean, val summary: String) : AgentAction
+
+    companion object {
+        const val CURRENT_FIELD = 0
+    }
 }
+
+/** A route that completed a command before; shown to the model as a hint for similar commands. */
+data class LearnedRoute(val command: String, val steps: List<String>)
 
 /** An action already taken, together with what happened. */
 data class AgentStep(val action: AgentAction, val outcome: String)
@@ -26,7 +38,9 @@ fun AgentAction.describe(screen: ScreenSnapshot? = null): String {
     return when (this) {
         is AgentAction.OpenApp -> "Открываю «$appName»"
         is AgentAction.Tap -> "Нажимаю ${element(nodeId)}"
-        is AgentAction.TypeText -> "Ввожу «$text» в ${element(nodeId)}"
+        is AgentAction.TapText -> "Нажимаю «$text»"
+        is AgentAction.TypeText ->
+            if (nodeId == AgentAction.CURRENT_FIELD) "Ввожу «$text»" else "Ввожу «$text» в ${element(nodeId)}"
         is AgentAction.Scroll -> "Прокручиваю ${if (forward) "вниз" else "вверх"}"
         AgentAction.Back -> "Назад"
         AgentAction.Home -> "Домой"

@@ -4,6 +4,7 @@ import com.makhanovable.harness.domain.model.AgentDecision
 import com.makhanovable.harness.domain.model.AppSettings
 import com.makhanovable.harness.domain.model.CommandRecord
 import com.makhanovable.harness.domain.model.CommandStatus
+import com.makhanovable.harness.domain.model.LearnedRoute
 import com.makhanovable.harness.domain.model.LlmProvider
 import com.makhanovable.harness.domain.model.LlmSettings
 import com.makhanovable.harness.domain.model.ScreenSnapshot
@@ -28,8 +29,11 @@ interface SettingsRepository {
 
 /** The model that decides what to do next. */
 interface AgentBrain {
-    /** Starts a conversation for one command. Nothing is sent until the first [AgentSession.decide]. */
-    fun newSession(command: String): AgentSession
+    /**
+     * Starts a conversation for one command. [experience] are routes that worked for similar
+     * commands. Nothing is sent until the first [AgentSession.decide].
+     */
+    fun newSession(command: String, experience: List<LearnedRoute>): AgentSession
 
     /** Checks that the credentials work; throws with a readable message otherwise. */
     suspend fun validate(settings: LlmSettings)
@@ -37,10 +41,19 @@ interface AgentBrain {
 
 interface AgentSession {
     /**
-     * Asks for the next action. [lastOutcome] is the result of the action returned by the
-     * previous call (null on the first call); [screen] is what is on screen now.
+     * Asks for the next actions, to be run in order. [outcomes] are the results of the actions
+     * returned by the previous call, one per action (empty on the first call); [screen] is
+     * what is on screen now.
      */
-    suspend fun decide(lastOutcome: String?, screen: ScreenSnapshot): AgentDecision
+    suspend fun decide(outcomes: List<String>, screen: ScreenSnapshot): List<AgentDecision>
 
     fun close() {}
+}
+
+/** What the agent has learned: routes of commands that succeeded. */
+interface RouteMemory {
+    /** Routes of the commands most similar to [command], best first. */
+    suspend fun recall(command: String, limit: Int = 2): List<LearnedRoute>
+    suspend fun remember(route: LearnedRoute)
+    suspend fun clear()
 }

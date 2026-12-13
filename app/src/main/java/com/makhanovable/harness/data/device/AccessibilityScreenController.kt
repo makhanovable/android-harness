@@ -64,7 +64,7 @@ class AccessibilityScreenController @Inject constructor(
             if (label.isNotEmpty() || interactive) {
                 val id = found.size + 1
                 found[id] = node
-                elements += ScreenElement(id, label)
+                elements += ScreenElement(id, label, node.isClickable, node.isEditable, node.isFocused)
                 out.append('[').append(id).append("] ")
                     .append(node.className?.toString()?.substringAfterLast('.') ?: "View")
                 if (label.isNotEmpty()) out.append(" \"").append(label).append('"')
@@ -94,6 +94,8 @@ class AccessibilityScreenController @Inject constructor(
         val outcome = when (action) {
             is AgentAction.OpenApp -> openApp(action.appName)
             is AgentAction.Tap -> tap(service, action.nodeId)
+            // The agent loop resolves the text to an element before it gets here.
+            is AgentAction.TapText -> return "Ошибка: элемент «${action.text}» не найден"
             is AgentAction.TypeText -> typeText(action.nodeId, action.text)
             is AgentAction.Scroll -> scroll(action.nodeId, action.forward)
             AgentAction.Back -> global(service, AccessibilityService.GLOBAL_ACTION_BACK)

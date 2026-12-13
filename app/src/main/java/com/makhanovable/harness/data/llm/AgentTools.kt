@@ -1,6 +1,7 @@
 package com.makhanovable.harness.data.llm
 
 import com.makhanovable.harness.domain.model.AgentAction
+import com.makhanovable.harness.domain.model.LearnedRoute
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -20,16 +21,39 @@ internal object AgentTools {
     const val SYSTEM_PROMPT = """
 You are a voice assistant that operates the user's Android phone through an accessibility service.
 The user gives a command in natural language (usually Russian or Kazakh). On every turn you get the
-current screen as a list of UI elements: `[id] Class "text" flags`. Answer every turn with exactly ONE
-tool call and no plain text: the phone only understands tool calls.
+current screen as a list of UI elements: `[id] Class "text" flags`. Answer every turn with tool calls
+and no plain text: the phone only understands tool calls.
+
+Speed matters: the user is waiting, and every turn of yours costs seconds. When you are confident
+about the next steps, call several tools in one turn. They run in order, and the chain stops at the
+first step that fails; then you see the new screen. Good reasons to chain: past experience for a
+similar command is given below the command, or several steps happen on the screen you see (fill a
+field, then press the button). When you do not know what the next screen looks like, take one step
+and look.
 
 Rules:
-- Element ids are valid only for the screen shown in the latest message.
+- Element ids are valid only for the screen shown in the latest message. For an element of a screen
+  that will appear later in the chain, use tap_text with its visible text, and type_text with id 0.
+- Past experience is a hint, not a guarantee: the app may look different today. Take names, amounts
+  and other details from the current command, never from the old one.
+- Never put finish in the same turn as other calls: look at the resulting screen first.
 - To start, usually open the right app with open_app. If the name is not found, pick from the returned list.
 - If the screen has not changed after an action, try another way (scroll, different element, wait).
 - When the task is done, or cannot be done, call finish. The summary must be one short sentence in
   the user's language: it is spoken aloud.
 """
+
+    /** The first message of a command: the command itself plus what worked for similar ones. */
+    fun commandMessage(command: String, experience: List<LearnedRoute>): String = buildString {
+        append("Команда: ").append(command)
+        if (experience.isNotEmpty()) {
+            append("\n\nПрошлый опыт (похожие команды, которые уже удалось выполнить):")
+            experience.forEach { route ->
+                append("\n«").append(route.command).append("»:")
+                route.steps.forEachIndexed { index, step -> append("\n  ").append(index + 1).append(". ").append(step) }
+            }
+        }
+    }
 
     data class Param(val name: String, val type: String, val description: String)
     data class Spec(val name: String, val description: String, val params: List<Param>)
@@ -42,8 +66,12 @@ Rules:
             Param("app_name", "string", "App name as shown in the launcher, e.g. Kaspi.kz"),
         )),
         Spec("tap", "Tap a UI element.", listOf(Param("id", "integer", "Element id from the current screen"))),
+        Spec("tap_text", "Tap the element showing this text on the screen as it is when the step runs. " +
+            "For elements of screens later in a chain that you have not seen yet.", listOf(
+            Param("text", "string", "Visible text of the element, exactly as the app shows it"),
+        )),
         Spec("type_text", "Replace the content of an editable field with text.", listOf(
-            Param("id", "integer", "Id of an editable element"),
+            Param("id", "integer", "Id of an editable element, or 0 for the focused (or only) input field at that moment"),
             Param("text", "string", "Text to enter"),
         )),
         Spec("scroll", "Scroll a scrollable element.", listOf(
@@ -90,6 +118,7 @@ Rules:
     fun toToolCall(action: AgentAction): Pair<String, JsonObject> = when (action) {
         is AgentAction.OpenApp -> "open_app" to buildJsonObject { put("app_name", action.appName) }
         is AgentAction.Tap -> "tap" to buildJsonObject { put("id", action.nodeId) }
+        is AgentAction.TapText -> "tap_text" to buildJsonObject { put("text", action.text) }
         is AgentAction.TypeText -> "type_text" to buildJsonObject {
             put("id", action.nodeId)
             put("text", action.text)
@@ -115,6 +144,7 @@ Rules:
         return when (name) {
             "open_app" -> AgentAction.OpenApp(str("app_name"))
             "tap" -> AgentAction.Tap(int("id"))
+            "tap_text" -> AgentAction.TapText(str("text"))
             "type_text" -> AgentAction.TypeText(int("id"), str("text"))
             "scroll" -> AgentAction.Scroll(
                 int("id"),

@@ -15,6 +15,8 @@ import com.makhanovable.harness.data.llm.RoutingAgentBrain
 import com.makhanovable.harness.data.local.AppDatabase
 import com.makhanovable.harness.data.local.CommandDao
 import com.makhanovable.harness.data.local.CommandRepositoryImpl
+import com.makhanovable.harness.data.local.RouteDao
+import com.makhanovable.harness.data.local.RouteMemoryImpl
 import com.makhanovable.harness.data.settings.SettingsRepositoryImpl
 import com.makhanovable.harness.domain.device.PermissionChecker
 import com.makhanovable.harness.domain.device.ScreenController
@@ -24,6 +26,7 @@ import com.makhanovable.harness.domain.device.UserConfirmer
 import com.makhanovable.harness.domain.device.VoiceListeningController
 import com.makhanovable.harness.domain.repository.AgentBrain
 import com.makhanovable.harness.domain.repository.CommandRepository
+import com.makhanovable.harness.domain.repository.RouteMemory
 import com.makhanovable.harness.domain.repository.SettingsRepository
 import com.makhanovable.harness.service.VoiceListeningControllerImpl
 import dagger.Binds
@@ -63,10 +66,15 @@ object AppModule {
     @Provides
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): AppDatabase =
-        Room.databaseBuilder(context, AppDatabase::class.java, "harness.db").build()
+        Room.databaseBuilder(context, AppDatabase::class.java, "harness.db")
+            .addMigrations(AppDatabase.MIGRATION_1_2)
+            .build()
 
     @Provides
     fun provideCommandDao(database: AppDatabase): CommandDao = database.commandDao()
+
+    @Provides
+    fun provideRouteDao(database: AppDatabase): RouteDao = database.routeDao()
 
     @Provides
     @Singleton
@@ -79,6 +87,7 @@ object AppModule {
 abstract class BindingsModule {
     @Binds abstract fun agentTracer(impl: com.makhanovable.harness.data.device.CompositeAgentTracer): com.makhanovable.harness.domain.device.AgentTracer
     @Binds abstract fun commandRepository(impl: CommandRepositoryImpl): CommandRepository
+    @Binds abstract fun routeMemory(impl: RouteMemoryImpl): RouteMemory
     @Binds abstract fun settingsRepository(impl: SettingsRepositoryImpl): SettingsRepository
     @Binds abstract fun agentBrain(impl: RoutingAgentBrain): AgentBrain
     @Binds abstract fun screenController(impl: AccessibilityScreenController): ScreenController

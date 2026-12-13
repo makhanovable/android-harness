@@ -3,6 +3,7 @@ package com.makhanovable.harness.data.llm
 import com.makhanovable.harness.domain.model.AgentAction
 import com.makhanovable.harness.domain.model.AgentDecision
 import com.makhanovable.harness.domain.model.AgentStep
+import com.makhanovable.harness.domain.model.LearnedRoute
 import com.makhanovable.harness.domain.model.LlmSettings
 import com.makhanovable.harness.domain.model.ScreenSnapshot
 import com.makhanovable.harness.domain.repository.AgentSession
@@ -44,24 +45,28 @@ class OpenAiAgentBrain @Inject constructor(
     private val log: LlmLog,
 ) {
 
-    fun newSession(command: String, settings: LlmSettings): AgentSession = object : AgentSession {
-        private val history = mutableListOf<AgentStep>()
-        private var lastAction: AgentAction? = null
+    fun newSession(command: String, experience: List<LearnedRoute>, settings: LlmSettings): AgentSession =
+        object : AgentSession {
+            private val commandMessage = AgentTools.commandMessage(command, experience)
+            private val history = mutableListOf<AgentStep>()
+            private var lastActions: List<AgentAction> = emptyList()
 
-        override suspend fun decide(lastOutcome: String?, screen: ScreenSnapshot): AgentDecision {
-            lastAction?.let { history += AgentStep(it, lastOutcome ?: "ok") }
-            return decide(settings, command, history, screen).also { lastAction = it.action }
+            override suspend fun decide(outcomes: List<String>, screen: ScreenSnapshot): List<AgentDecision> {
+                lastActions.forEachIndexed { index, action -> history += AgentStep(action, outcomes.getOrNull(index) ?: "ok") }
+                return decide(settings, commandMessage, history, screen).also { decisions ->
+                    lastActions = decisions.map { it.action }
+                }
+            }
         }
-    }
 
     private suspend fun decide(
         settings: LlmSettings,
-        command: String,
+        commandMessage: String,
         history: List<AgentStep>,
         screen: ScreenSnapshot,
-    ): AgentDecision {
+    ): List<AgentDecision> {
 
-        val messages = buildMessages(command, history, screen)
+        val messages = buildMessages(commandMessage, history, screen)
         log.request(settings.model, messages)
         val body = buildJsonObject {
             put("model", settings.model)
@@ -86,18 +91,20 @@ class OpenAiAgentBrain @Inject constructor(
         val message = runCatching { response.getValue("choices").jsonArray[0].jsonObject.getValue("message").jsonObject }
             .getOrElse { throw LlmException("Неожиданный ответ модели") }
 
-        val toolCall = (message["tool_calls"] as? kotlinx.serialization.json.JsonArray)?.firstOrNull()?.jsonObject
-        if (toolCall == null) {
+        val toolCalls = (message["tool_calls"] as? kotlinx.serialization.json.JsonArray).orEmpty().map { it.jsonObject }
+        if (toolCalls.isEmpty()) {
             val text = message["content"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content
-            return AgentDecision(AgentAction.Finish(success = false, summary = text ?: "Модель не выбрала действие"), null)
+            return listOf(AgentDecision(AgentAction.Finish(success = false, summary = text ?: "Модель не выбрала действие"), null))
         }
-        val function = toolCall.getValue("function").jsonObject
-        val args = runCatching {
-            json.parseToJsonElement(function["arguments"]?.jsonPrimitive?.content.orEmpty().ifBlank { "{}" }).jsonObject
-        }.getOrElse { throw LlmException("Модель вернула некорректные аргументы") }
-        val action = AgentTools.fromToolCall(function.getValue("name").jsonPrimitive.content, args)
-        val thought = (args["reason"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.takeIf { it.isNotBlank() }
-        return AgentDecision(action, thought)
+        return toolCalls.map { toolCall ->
+            val function = toolCall.getValue("function").jsonObject
+            val args = runCatching {
+                json.parseToJsonElement(function["arguments"]?.jsonPrimitive?.content.orEmpty().ifBlank { "{}" }).jsonObject
+            }.getOrElse { throw LlmException("Модель вернула некорректные аргументы") }
+            val action = AgentTools.fromToolCall(function.getValue("name").jsonPrimitive.content, args)
+            val thought = (args["reason"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.takeIf { it.isNotBlank() }
+            AgentDecision(action, thought)
+        }
     }
 
     suspend fun validate(settings: LlmSettings) {
@@ -113,14 +120,14 @@ class OpenAiAgentBrain @Inject constructor(
      * The conversation is rebuilt on every turn: past actions are replayed as tool calls with
      * their outcomes, and only the latest screen is included, which keeps the prompt small.
      */
-    private fun buildMessages(command: String, history: List<AgentStep>, screen: ScreenSnapshot) = buildJsonArray {
+    private fun buildMessages(commandMessage: String, history: List<AgentStep>, screen: ScreenSnapshot) = buildJsonArray {
         add(buildJsonObject {
             put("role", "system")
             put("content", AgentTools.SYSTEM_PROMPT.trim())
         })
         add(buildJsonObject {
             put("role", "user")
-            put("content", "Команда: $command")
+            put("content", commandMessage)
         })
         history.forEachIndexed { index, step ->
             val (name, args) = AgentTools.toToolCall(step.action)
